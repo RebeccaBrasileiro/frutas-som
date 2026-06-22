@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mapa Auto-Organizável — Agrupamento de Frutas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Outfit:wght@400;600;800&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<div class="bg-gradient"></div>
+
+<div class="floating-fruits" aria-hidden="true">
+  <div class="fruit f1">🍍</div>
+  <div class="fruit f2">🍓</div>
+  <div class="fruit f3">🍇</div>
+  <div class="fruit f4">🍋</div>
+  <div class="fruit f5">🍎</div>
+  <div class="fruit f6">🍍</div>
+  <div class="fruit f7">🍓</div>
+  <div class="fruit f8">🍉</div>
+</div>
+
+<header class="cabecalho">
+  <div class="cabecalho-conteudo glass-panel">
+    <span class="rotulo-tecnico">REDE NEURAL · KOHONEN SOM</span>
+    <h1>Agrupamento de <span class="highlight">Frutas</span></h1>
+    <p class="subtitulo">
+      Uma abordagem não-supervisionada onde o algoritmo aprende sozinho. Sem usar nomes ou rótulos, a rede analisa as cores e agrupa as frutas semelhantes no mesmo espaço visual.
+    </p>
+  </div>
+</header>
+
+<main class="conteudo-principal">
+
+  <section class="painel glass-panel" id="painel-config">
+    <div class="secao-header">
+      <span class="indice">01</span>
+      <h2>Escolha as frutas</h2>
+    </div>
+    <p class="explicacao">Selecione quais categorias a rede deverá tentar agrupar baseada apenas nos histogramas de cor das imagens.</p>
+    <div id="lista-frutas" class="grade-checkboxes">
+      <p class="carregando">Carregando frutas disponíveis…</p>
+    </div>
+
+    <div class="secao-header">
+      <span class="indice">02</span>
+      <h2>Ajuste os parâmetros</h2>
+    </div>
+    <div class="grade-parametros">
+      <label class="campo-parametro">
+        <span>Tamanho do mapa</span>
+        <select id="grid-size">
+          <option value="6">6 × 6</option>
+          <option value="8" selected>8 × 8</option>
+          <option value="10">10 × 10</option>
+          <option value="12">12 × 12</option>
+        </select>
+      </label>
+
+      <label class="campo-parametro">
+        <span>Épocas de treino</span>
+        <input type="number" id="epochs" value="80" min="10" max="500" step="10">
+      </label>
+
+      <label class="campo-parametro">
+        <span>Taxa de aprendizado inicial</span>
+        <input type="number" id="learning-rate" value="0.5" min="0.05" max="1" step="0.05">
+      </label>
+
+      <label class="campo-parametro">
+        <span>Faixas do histograma (bins)</span>
+        <select id="n-bins">
+          <option value="8">8</option>
+          <option value="16" selected>16</option>
+          <option value="32">32</option>
+        </select>
+      </label>
+    </div>
+
+    <button id="botao-treinar" class="botao-principal">
+      <span class="btn-text">Iniciar Treinamento</span>
+      <span class="btn-glow"></span>
+    </button>
+    <p id="mensagem-erro" class="mensagem-erro"></p>
+  </section>
+
+  <section class="painel glass-panel oculto anim-fade" id="painel-progresso">
+    <div class="secao-header">
+      <span class="indice">03</span>
+      <h2>A rede está se organizando</h2>
+    </div>
+    <div class="explicacao" id="explicacao-progresso">
+      O algoritmo está extraindo os histogramas de cor e inicializando os pesos dos neurônios. Em seguida, os neurônios começarão a "puxar" para si as cores que mais se parecem com as imagens, criando vizinhanças de cores similares ao longo das épocas.
+    </div>
+    <div class="barra-progresso-container">
+      <div class="barra-progresso" id="barra-progresso">
+        <div class="barra-glow"></div>
+      </div>
+    </div>
+    <p class="texto-progresso" id="texto-progresso">Extraindo características das imagens…</p>
+    <div class="mini-mapa" id="mini-mapa-animado"></div>
+  </section>
+
+  <section class="painel-resultado oculto anim-fade" id="painel-resultado">
+    <div class="secao-header glass-panel cabecalho-resultado">
+      <span class="indice">04</span>
+      <h2>Resultado do treinamento</h2>
+      <p class="explicacao">O treinamento terminou. Veja abaixo como a rede agrupou as imagens sem nunca ter visto os nomes das frutas.</p>
+    </div>
+
+    <div class="metricas">
+      <div class="metrica-card glass-panel">
+        <span class="metrica-valor highlight-gradient" id="metrica-pureza">—</span>
+        <span class="metrica-rotulo">Pureza do Agrupamento</span>
+        <div class="metrica-tooltip">Qual a porcentagem de imagens que caíram no neurônio certo (dominante)? Quanto mais perto de 100%, melhor a rede separou as frutas só pela cor.</div>
+      </div>
+      <div class="metrica-card glass-panel">
+        <span class="metrica-valor" id="metrica-amostras">—</span>
+        <span class="metrica-rotulo">Imagens Analisadas</span>
+      </div>
+      <div class="metrica-card glass-panel">
+        <span class="metrica-valor" id="metrica-neuronios">—</span>
+        <span class="metrica-rotulo">Neurônios Ativados</span>
+      </div>
+    </div>
+
+    <div class="area-mapas">
+      <div class="bloco-mapa glass-panel">
+        <div class="bloco-header">
+          <h3>Mapa de Cores Aprendidas</h3>
+          <p class="legenda-bloco">Cada quadrado representa a cor "média" que o neurônio aprendeu a reconhecer. Neurônios vizinhos possuem cores parecidas.</p>
+        </div>
+        <div id="mapa-cores" class="grade-mapa"></div>
+      </div>
+
+      <div class="bloco-mapa glass-panel">
+        <div class="bloco-header">
+          <h3>Mosaico de Frutas</h3>
+          <p class="legenda-bloco">Uma amostra real das frutas que caíram em cada neurônio. Clique na célula para ver todas as imagens agrupadas ali.</p>
+        </div>
+        <div id="mapa-mosaico" class="grade-mapa mosaico-glow"></div>
+      </div>
+    </div>
+
+    <div class="painel-celula glass-panel oculto anim-fade" id="painel-celula">
+      <h3 id="titulo-celula">Célula</h3>
+      <p class="explicacao">Imagens que o neurônio considerou semelhantes e agrupou juntas:</p>
+      <div id="amostras-celula" class="lista-amostras-celula"></div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="rodape glass-panel">
+  <p>Self-Organizing Map implementado em Python puro · Rede de Kohonen · Agrupamento Não-Supervisionado</p>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

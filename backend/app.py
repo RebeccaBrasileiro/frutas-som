@@ -1,68 +1,87 @@
 """
-Backend Flask: expõe o algoritmo SOM (implementado do zero em som.py)
-e a extração de características (features.py) como uma API REST,
-consumida pelo frontend web.
+Backend Flask: expõe o algoritmo SOM como uma API REST
+e também serve o frontend web.
 
 Endpoints:
-  GET  /                  -> serve a página principal (index.html)
-  GET  /api/frutas        -> lista as pastas de frutas disponíveis no dataset
-  POST /api/treinar       -> recebe parâmetros, treina o SOM, retorna resultados
-  GET  /imagens/<caminho> -> serve as imagens das frutas para o frontend exibir
+  GET  /                  -> serve a página principal
+  GET  /api/frutas        -> lista as frutas disponíveis no dataset
+  POST /api/treinar       -> treina o SOM e retorna os resultados
+  GET  /imagens/<...>     -> serve as imagens das frutas
 """
 
 import os
 import sys
+from pathlib import Path
+from collections import Counter
+
 import numpy as np
 from flask import Flask, jsonify, request, send_from_directory
 
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+# Permite importar som.py e features.py dentro da pasta backend
+BACKEND_DIR = Path(__file__).resolve().parent
+BASE_DIR = BACKEND_DIR.parent
+
+sys.path.append(str(BACKEND_DIR))
+
 from som import SOM
 from features import extrair_caracteristicas_dataset
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATASET_DIR = os.path.join(BASE_DIR, "..", "dataset")
-FRONTEND_DIR = os.path.join(BASE_DIR, "..", "frontend")
 
-app = Flask(__name__, static_folder=None)
+# Caminhos principais do projeto
+DATASET_DIR = BASE_DIR / "dataset"
+FRONTEND_DIR = BASE_DIR / "frontend"
+
+
+# O Flask vai servir arquivos como /style.css e /app.js direto da pasta frontend
+app = Flask(
+    __name__,
+    static_folder=str(FRONTEND_DIR),
+    static_url_path=""
+)
 
 
 @app.route("/")
 def index():
+    """Serve a página principal do frontend."""
     return send_from_directory(FRONTEND_DIR, "index.html")
 
 
 @app.route("/static/<path:caminho>")
 def arquivos_estaticos(caminho):
+    """
+    Rota extra para compatibilidade.
+    Funciona caso o HTML esteja chamando /static/style.css ou /static/app.js.
+    """
     return send_from_directory(FRONTEND_DIR, caminho)
 
 
 @app.route("/imagens/<fruta>/<nome_arquivo>")
 def servir_imagem(fruta, nome_arquivo):
-    pasta_fruta = os.path.join(DATASET_DIR, fruta)
-    return send_from_directory(pasta_fruta, nome_arquivo)
+    """Serve imagens da pasta dataset para o frontend."""
+    caminho_relativo = os.path.join(fruta, nome_arquivo)
+    return send_from_directory(DATASET_DIR, caminho_relativo)
 
 
 @app.route("/api/frutas")
 def listar_frutas():
-    """Retorna as pastas (categorias de frutas) disponíveis no dataset."""
-    if not os.path.isdir(DATASET_DIR):
+    """Retorna as pastas de frutas disponíveis no dataset."""
+    if not DATASET_DIR.is_dir():
         return jsonify({"frutas": []})
 
     pastas = [
         nome for nome in sorted(os.listdir(DATASET_DIR))
-        if os.path.isdir(os.path.join(DATASET_DIR, nome))
+        if (DATASET_DIR / nome).is_dir()
     ]
+
     return jsonify({"frutas": pastas})
 
 
 def cor_media_do_vetor(vetor_pesos, n_bins=16):
     """
-    Converte um vetor de pesos (histograma de cor aprendido por um neurônio)
-    de volta numa cor RGB aproximada, para colorir visualmente o mapa do SOM.
-    Calcula o centro de massa de cada histograma de canal.
+    Converte um vetor de pesos do SOM em uma cor RGB aproximada.
     """
     largura_bin = 256 / n_bins
-    centros_bin = (np.arange(n_bins) + 0.5) * largura_bin  # valor central de cada faixa
+    centros_bin = (np.arange(n_bins) + 0.5) * largura_bin
 
     hist_r = vetor_pesos[0:n_bins]
     hist_g = vetor_pesos[n_bins:2 * n_bins]
@@ -70,24 +89,26 @@ def cor_media_do_vetor(vetor_pesos, n_bins=16):
 
     def media_ponderada(hist):
         soma_pesos = hist.sum()
+
         if soma_pesos <= 1e-9:
-            return 128  # cinza neutro se o neurônio não aprendeu nada significativo
+            return 128
+
         return float(np.sum(hist * centros_bin) / soma_pesos)
 
     r = media_ponderada(hist_r)
     g = media_ponderada(hist_g)
     b = media_ponderada(hist_b)
+
     return [round(r), round(g), round(b)]
 
 
 @app.route("/api/treinar", methods=["POST"])
 def treinar():
     """
-    Recebe os parâmetros escolhidos pelo usuário na interface, executa
-    o pipeline completo (extração de características + treino do SOM)
-    e retorna os resultados para visualização.
+    Recebe os parâmetros da interface, executa a extração de características,
+    treina o SOM e retorna os dados para visualização.
     """
-    dados_requisicao = request.get_json()
+    dados_requisicao = request.get_json(silent=True) or {}
 
     frutas_escolhidas = dados_requisicao.get("frutas", [])
     grid_size = int(dados_requisicao.get("grid_size", 8))
@@ -100,61 +121,99 @@ def treinar():
 
     # 1. Extração de características
     X, y, caminhos = extrair_caracteristicas_dataset(
-        DATASET_DIR, frutas_escolhidas, n_bins=n_bins
+        str(DATASET_DIR),
+        frutas_escolhidas,
+        n_bins=n_bins
     )
 
     if len(X) == 0:
-        return jsonify({"erro": "Nenhuma imagem encontrada para as frutas selecionadas."}), 400
+        return jsonify({
+            "erro": "Nenhuma imagem encontrada para as frutas selecionadas."
+        }), 400
 
-    # 2. Treinamento do SOM (do zero)
-    som = SOM(grid_rows=grid_size, grid_cols=grid_size, input_dim=X.shape[1], seed=42)
+    # 2. Treinamento do SOM
+    som = SOM(
+        grid_rows=grid_size,
+        grid_cols=grid_size,
+        input_dim=X.shape[1],
+        seed=42
+    )
 
-    snapshots = []  # guarda o mapa de cores em alguns pontos do treino, para animação
+    snapshots = []
 
     def callback(epoch, weights, lr, radius):
-        # Guarda snapshots em intervalos espaçados para não pesar a resposta da API
         total_snapshots_desejados = 12
         intervalo = max(1, epochs // total_snapshots_desejados)
+
         if epoch % intervalo == 0 or epoch == epochs - 1:
             mapa_cores = [
-                [cor_media_do_vetor(weights[i][j], n_bins) for j in range(grid_size)]
+                [
+                    cor_media_do_vetor(weights[i][j], n_bins)
+                    for j in range(grid_size)
+                ]
                 for i in range(grid_size)
             ]
-            snapshots.append({"epoch": epoch, "mapa_cores": mapa_cores})
 
-    som.train(X, epochs=epochs, initial_lr=initial_lr, progress_callback=callback)
+            snapshots.append({
+                "epoch": epoch,
+                "mapa_cores": mapa_cores
+            })
 
-    # 3. Mapeamento final de cada amostra para seu neurônio (BMU)
+    som.train(
+        X,
+        epochs=epochs,
+        initial_lr=initial_lr,
+        progress_callback=callback
+    )
+
+    # 3. Mapeia cada imagem para seu neurônio vencedor
     bmus = som.map_samples(X)
 
-    # 4. Monta estrutura de resultado: cada célula do grid e quais imagens caíram nela
+    # 4. Monta as células do mapa
     celulas = {}
+
     for (linha, coluna), fruta, caminho in zip(bmus, y, caminhos):
         chave = f"{linha}_{coluna}"
-        if chave not in celulas:
-            celulas[chave] = {"linha": int(linha), "coluna": int(coluna), "amostras": []}
-        nome_arquivo = os.path.basename(caminho)
-        celulas[chave]["amostras"].append({"fruta": fruta, "arquivo": nome_arquivo})
 
-    # 5. Mapa de cores final (para colorir o grid de fundo)
+        if chave not in celulas:
+            celulas[chave] = {
+                "linha": int(linha),
+                "coluna": int(coluna),
+                "amostras": []
+            }
+
+        nome_arquivo = os.path.basename(caminho)
+
+        celulas[chave]["amostras"].append({
+            "fruta": fruta,
+            "arquivo": nome_arquivo
+        })
+
+    # 5. Mapa de cores final
     mapa_cores_final = [
-        [cor_media_do_vetor(som.weights[i][j], n_bins) for j in range(grid_size)]
+        [
+            cor_media_do_vetor(som.weights[i][j], n_bins)
+            for j in range(grid_size)
+        ]
         for i in range(grid_size)
     ]
 
-    # 6. Cálculo de pureza do agrupamento (avaliação)
-    from collections import Counter
+    # 6. Cálculo da pureza do agrupamento
     acertos = 0
     detalhes_pureza = []
+
     for chave, info in celulas.items():
         contagem = Counter(a["fruta"] for a in info["amostras"])
         fruta_dominante, qtd = contagem.most_common(1)[0]
+
         acertos += qtd
+
         detalhes_pureza.append({
             "celula": chave,
             "dominante": fruta_dominante,
             "composicao": dict(contagem)
         })
+
     pureza = acertos / len(y) if len(y) > 0 else 0
 
     return jsonify({
@@ -171,4 +230,10 @@ def treinar():
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    porta = int(os.environ.get("PORT", 5000))
+
+    app.run(
+        host="0.0.0.0",
+        port=porta,
+        debug=True
+    )

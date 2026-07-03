@@ -1,0 +1,6 @@
+flask
+gunicorn
+numpy
+pillow
+matplotlib
+scikit-learn
